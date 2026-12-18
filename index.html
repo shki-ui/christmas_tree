@@ -1,0 +1,2242 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Интерактивная Ёлка</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Modern Geometric Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- QR Code Generator Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000000;
+            color: #f8fafc;
+            font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* Background Snowfall Canvas */
+        #snowCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* Projector Stage: Always Horizontal so QR stays cleanly on the right */
+        #projectorStage {
+            position: relative;
+            z-index: 2;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: center;
+            gap: clamp(20px, 5vw, 76px);
+            padding: clamp(12px, 2.5vh, 28px) clamp(16px, 4vw, 56px);
+        }
+
+        /* Tree Container */
+        #treeStage {
+            position: relative;
+            height: min(92vh, 860px);
+            aspect-ratio: 440 / 610;
+            max-width: 68vw;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        #treeSvg {
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+            display: block;
+        }
+
+        /* Garland Light Twinkle Animation */
+        @keyframes bulbTwinkle {
+            0%, 100% { opacity: 0.48; transform: scale(0.86); }
+            50% { opacity: 1; transform: scale(1.16); }
+        }
+
+        .garland-bulb {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: bulbTwinkle var(--twinkle-dur, 2.2s) ease-in-out infinite;
+            animation-delay: var(--twinkle-delay, 0s);
+        }
+
+        /* Star Gentle Pulse */
+        @keyframes starGlowPulse {
+            0%, 100% { opacity: 0.72; transform: scale(0.96); }
+            50% { opacity: 1; transform: scale(1.06); }
+        }
+
+        .star-glow-anim {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: starGlowPulse 3.6s ease-in-out infinite;
+        }
+
+        /* Ornaments Layer on Tree (No Shadows Under Ornaments) */
+        #ornamentsLayer, #sparklesLayer {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            overflow: visible;
+        }
+
+        .tree-ornament {
+            position: absolute;
+            width: 10.6%;
+            aspect-ratio: 1 / 1;
+            transform: translate(-50%, -50%);
+            transform-origin: 50% -18%;
+            will-change: transform, top, left, opacity;
+            z-index: 5;
+        }
+
+        .tree-ornament.swaying {
+            animation: ornamentSway var(--sway-dur, 4.4s) ease-in-out infinite;
+            animation-delay: var(--sway-delay, 0s);
+        }
+
+        @keyframes ornamentSway {
+            0%, 100% { transform: translate(-50%, -50%) rotate(-2.4deg); }
+            50% { transform: translate(-50%, -50%) rotate(2.4deg); }
+        }
+
+        .tree-ornament.vanishing {
+            transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.75s ease;
+            transform: translate(-50%, -50%) scale(0.18) rotate(24deg) !important;
+            opacity: 0 !important;
+        }
+
+        .ornament-cap {
+            position: absolute;
+            top: -13%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 26%;
+            height: 16%;
+            border-radius: 3px 3px 1px 1px;
+            background: linear-gradient(90deg, #9a6b1c 0%, #fde68a 45%, #d49e32 75%, #7c5210 100%);
+            z-index: 2;
+        }
+
+        .ornament-loop {
+            position: absolute;
+            top: -24%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 16%;
+            height: 14%;
+            border: 1.5px solid #fcd34d;
+            border-radius: 9999px;
+            z-index: 1;
+        }
+
+        .ornament-img {
+            width: 100%;
+            height: 100%;
+            border-radius: 9999px;
+            object-fit: cover;
+            display: block;
+            position: relative;
+            z-index: 3;
+        }
+
+        /* Sparkle Particles */
+        .sparkle-dot {
+            position: absolute;
+            border-radius: 9999px;
+            pointer-events: none;
+            animation: sparkleBurst 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes sparkleBurst {
+            0% {
+                transform: translate(-50%, -50%) scale(0.4);
+                opacity: 1;
+            }
+            100% {
+                transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0);
+                opacity: 0;
+            }
+        }
+
+        /* Clean Pulsing QR Block on the Right (No Glowing Border/Frame) */
+        .qr-column {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            flex-shrink: 0;
+        }
+
+        @keyframes qrPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.065); }
+        }
+
+        .qr-card {
+            background: #ffffff;
+            padding: 12px;
+            border-radius: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: qrPulse 2.4s ease-in-out infinite;
+            will-change: transform;
+        }
+
+        #qrCodeContainer img,
+        #qrCodeContainer canvas,
+        #qrCodeContainer svg {
+            display: block;
+            width: clamp(112px, 14vw, 172px) !important;
+            height: clamp(112px, 14vw, 172px) !important;
+            border-radius: 6px;
+        }
+
+        .qr-caption {
+            font-size: clamp(14px, 1.5vw, 19px);
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: #f8fafc;
+            text-align: center;
+            opacity: 0.92;
+        }
+
+        /* Bottom-Left Minimal Controls (Demo button visible, extra controls fade in on hover) */
+        .projector-controls {
+            position: fixed;
+            left: 18px;
+            bottom: 18px;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .ctrl-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 14px;
+            border-radius: 9999px;
+            font-size: 13px;
+            font-weight: 600;
+            color: rgba(248, 250, 252, 0.92);
+            background: rgba(20, 20, 24, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            cursor: pointer;
+            transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease, opacity 0.25s ease;
+        }
+
+        .ctrl-btn:hover {
+            background: rgba(38, 38, 46, 0.9);
+            border-color: rgba(255, 255, 255, 0.28);
+            transform: translateY(-1px);
+        }
+
+        .ctrl-btn:active {
+            transform: scale(0.97);
+        }
+
+        .ctrl-secondary {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .projector-controls:hover .ctrl-secondary,
+        .projector-controls:focus-within .ctrl-secondary {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* Studio Overlay (OLED Minimalist Dark UI) */
+        #studioOverlay {
+            position: fixed;
+            inset: 0;
+            z-index: 40;
+            background: rgba(0, 0, 0, 0.88);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+        }
+
+        #studioOverlay.open {
+            display: flex;
+        }
+
+        .studio-shell {
+            width: 100%;
+            max-width: 440px;
+            max-height: 96vh;
+            background: #0b0b0f;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 26px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .studio-scroll {
+            overflow-y: auto;
+            scrollbar-width: none;
+        }
+        .studio-scroll::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* Round Ornament Drawing Canvas Wrapper */
+        #ornamentPreviewWrap {
+            position: relative;
+            width: min(62vw, 248px);
+            aspect-ratio: 1 / 1;
+            margin: 18px auto 8px;
+            flex-shrink: 0;
+        }
+
+        .studio-cap {
+            position: absolute;
+            top: -16px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 48px;
+            height: 22px;
+            border-radius: 6px 6px 2px 2px;
+            background: linear-gradient(90deg, #8a5c14 0%, #fde68a 42%, #d49b2f 75%, #6e460d 100%);
+            z-index: 2;
+        }
+
+        .studio-loop {
+            position: absolute;
+            top: -31px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 24px;
+            height: 20px;
+            border: 3px solid #fcd34d;
+            border-radius: 9999px;
+            z-index: 1;
+        }
+
+        #ornamentCanvas {
+            width: 100%;
+            height: 100%;
+            border-radius: 9999px;
+            touch-action: none;
+            cursor: crosshair;
+            display: block;
+            position: relative;
+            z-index: 3;
+            background: #dc2626;
+        }
+
+        /* Custom Range Slider */
+        input[type="range"].studio-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.14);
+            outline: none;
+        }
+
+        input[type="range"].studio-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 9999px;
+            background: #ffffff;
+            cursor: pointer;
+            border: 2px solid #0b0b0f;
+        }
+
+        .swatch-btn {
+            width: 30px;
+            height: 30px;
+            border-radius: 9999px;
+            border: 2px solid rgba(255, 255, 255, 0.16);
+            cursor: pointer;
+            transition: transform 0.15s ease, border-color 0.15s ease;
+            flex-shrink: 0;
+        }
+
+        .swatch-btn.active {
+            transform: scale(1.16);
+            border-color: #ffffff;
+            box-shadow: 0 0 0 2px #0b0b0f, 0 0 0 4px rgba(255, 255, 255, 0.85);
+        }
+
+        .pill-option {
+            padding: 7px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            color: rgba(248, 250, 252, 0.78);
+            cursor: pointer;
+            transition: all 0.16s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .pill-option:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        .pill-option.active {
+            background: #ffffff;
+            color: #09090b;
+            border-color: #ffffff;
+        }
+
+        /* Toast Notification */
+        #toastBox {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translate(-50%, -18px);
+            z-index: 80;
+            padding: 10px 18px;
+            border-radius: 9999px;
+            background: rgba(20, 20, 26, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: #f8fafc;
+            font-size: 13px;
+            font-weight: 600;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease, transform 0.25s ease;
+            backdrop-filter: blur(12px);
+        }
+
+        #toastBox.show {
+            opacity: 1;
+            transform: translate(-50%, 0);
+        }
+    </style>
+</head>
+<body>
+    <!-- Background Parallax Snowfall -->
+    <canvas id="snowCanvas"></canvas>
+
+    <!-- Main Projector Screen: Strictly Black Background, Lush Tree, Garland, Star, Pot, Pulsing QR on the Right -->
+    <main id="projectorStage">
+        <section id="treeStage" aria-label="Новогодняя ёлка">
+            <svg id="treeSvg" viewBox="0 -28 440 620" xmlns="http://www.w3.org/2000/svg" overflow="visible">
+                <defs>
+                    <!-- Realistic Volumetric 3D Gold Star Gradients & Unclipped Glow -->
+                    <radialGradient id="starAmbientGlow" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.95"/>
+                        <stop offset="28%" stop-color="#fde047" stop-opacity="0.58"/>
+                        <stop offset="62%" stop-color="#f59e0b" stop-opacity="0.22"/>
+                        <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+                    </radialGradient>
+
+                    <linearGradient id="starFacetBright" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#fffef2"/>
+                        <stop offset="45%" stop-color="#fde047"/>
+                        <stop offset="100%" stop-color="#eab308"/>
+                    </linearGradient>
+
+                    <linearGradient id="starFacetMid" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#facc15"/>
+                        <stop offset="55%" stop-color="#d97706"/>
+                        <stop offset="100%" stop-color="#a16207"/>
+                    </linearGradient>
+
+                    <linearGradient id="starFacetDark" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#b45309"/>
+                        <stop offset="100%" stop-color="#713f12"/>
+                    </linearGradient>
+
+                    <!-- Deep Inner Pine Core Shadow -->
+                    <radialGradient id="pineCoreGrad" cx="50%" cy="48%" r="54%">
+                        <stop offset="0%" stop-color="#0d4a2f"/>
+                        <stop offset="65%" stop-color="#072d1c"/>
+                        <stop offset="100%" stop-color="#041b11"/>
+                    </radialGradient>
+
+                    <!-- Lush Layered Spruce & Pine Gradients -->
+                    <linearGradient id="spruceDeepGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#062c1c"/>
+                        <stop offset="55%" stop-color="#0a3f28"/>
+                        <stop offset="100%" stop-color="#042014"/>
+                    </linearGradient>
+                    <linearGradient id="spruceMidGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#115c3a"/>
+                        <stop offset="55%" stop-color="#18764b"/>
+                        <stop offset="100%" stop-color="#0d472c"/>
+                    </linearGradient>
+                    <linearGradient id="spruceBrightGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#229963"/>
+                        <stop offset="52%" stop-color="#1b8052"/>
+                        <stop offset="100%" stop-color="#105234"/>
+                    </linearGradient>
+                    <linearGradient id="spruceTipGrad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#34c481"/>
+                        <stop offset="60%" stop-color="#1f945e"/>
+                        <stop offset="100%" stop-color="#125e3b"/>
+                    </linearGradient>
+
+                    <filter id="boughShadow" x="-15%" y="-15%" width="130%" height="145%">
+                        <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#010905" flood-opacity="0.65"/>
+                    </filter>
+
+                    <!-- Garland Bulb Glow -->
+                    <filter id="bulbGlow" x="-120%" y="-120%" width="340%" height="340%">
+                        <feGaussianBlur stdDeviation="3.4" result="blur"/>
+                        <feMerge>
+                            <feMergeNode in="blur"/>
+                            <feMergeNode in="SourceGraphic"/>
+                        </feMerge>
+                    </filter>
+
+                    <!-- Bark Trunk Gradient -->
+                    <linearGradient id="trunkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#231209"/>
+                        <stop offset="35%" stop-color="#4d2c19"/>
+                        <stop offset="68%" stop-color="#3a1f10"/>
+                        <stop offset="100%" stop-color="#1a0d06"/>
+                    </linearGradient>
+
+                    <!-- Rich Glossy Ceramic Red Pot Gradients -->
+                    <linearGradient id="redPotBody" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#5c0811"/>
+                        <stop offset="20%" stop-color="#b91c1c"/>
+                        <stop offset="38%" stop-color="#e11d48"/>
+                        <stop offset="65%" stop-color="#991b1b"/>
+                        <stop offset="100%" stop-color="#45060d"/>
+                    </linearGradient>
+
+                    <linearGradient id="redPotRim" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#6b0a14"/>
+                        <stop offset="24%" stop-color="#dc2626"/>
+                        <stop offset="44%" stop-color="#f43f5e"/>
+                        <stop offset="72%" stop-color="#991b1b"/>
+                        <stop offset="100%" stop-color="#4c070f"/>
+                    </linearGradient>
+
+                    <linearGradient id="potGoldBand" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#854d0e"/>
+                        <stop offset="30%" stop-color="#fde047"/>
+                        <stop offset="55%" stop-color="#f59e0b"/>
+                        <stop offset="85%" stop-color="#a16207"/>
+                        <stop offset="100%" stop-color="#713f12"/>
+                    </linearGradient>
+
+                    <radialGradient id="potSoilGrad" cx="50%" cy="50%" r="55%">
+                        <stop offset="0%" stop-color="#2e1b10"/>
+                        <stop offset="70%" stop-color="#1c1009"/>
+                        <stop offset="100%" stop-color="#0f0804"/>
+                    </radialGradient>
+                </defs>
+
+                <!-- Glossy Ceramic Red Planter Pot -->
+                <g id="redPlanterPot">
+                    <!-- Soil Surface -->
+                    <ellipse cx="220" cy="493" rx="68" ry="13" fill="url(#potSoilGrad)"/>
+                    <!-- Subtle Fallen Pine Needles on Soil -->
+                    <g stroke="#1b5e3b" stroke-width="1.2" stroke-linecap="round" opacity="0.65">
+                        <path d="M180 493 L194 491"/>
+                        <path d="M244 492 L259 494"/>
+                        <path d="M198 497 L211 495"/>
+                        <path d="M229 496 L241 498"/>
+                    </g>
+
+                    <!-- Tapered Ceramic Pot Body -->
+                    <path d="M150 496 L290 496 L272 572 C270 581, 248 587, 220 587 C192 587, 170 581, 168 572 Z"
+                          fill="url(#redPotBody)"/>
+
+                    <!-- Decorative Gold Accent Band -->
+                    <path d="M157 526 Q220 537 283 526 L281 534 Q220 545 159 534 Z"
+                          fill="url(#potGoldBand)" opacity="0.95"/>
+
+                    <!-- Ceramic Specular Glaze Highlight -->
+                    <path d="M180 502 L192 503 L197 578 L184 575 Z"
+                          fill="#ffffff" opacity="0.16"/>
+                    <path d="M198 504 L203 504 L207 579 L202 579 Z"
+                          fill="#ffffff" opacity="0.09"/>
+
+                    <!-- Top Rounded Ceramic Rim -->
+                    <path d="M142 490 C142 482, 298 482, 298 490 L294 503 C294 512, 146 512, 146 503 Z"
+                          fill="url(#redPotRim)"/>
+                    <!-- Inner Rim Lip Shadow -->
+                    <ellipse cx="220" cy="489" rx="69" ry="10.5" fill="none" stroke="#3b050b" stroke-width="2" opacity="0.55"/>
+                    <!-- Top Rim Glaze Highlight -->
+                    <path d="M164 496 Q192 501 218 501" stroke="#fecdd3" stroke-width="2.2" stroke-linecap="round" opacity="0.45" fill="none"/>
+                </g>
+
+                <!-- Sturdy Realistic Bark Trunk rising from Planter -->
+                <g id="treeTrunk">
+                    <path d="M204 422 L236 422 L242 494 Q220 500 198 494 Z" fill="url(#trunkGrad)"/>
+                    <!-- Soft Cast Shadow from Lower Boughs onto Trunk -->
+                    <path d="M202 422 L238 422 L240 462 Q220 468 200 462 Z" fill="#050201" opacity="0.72"/>
+                    <!-- Subtle Bark Ridges -->
+                    <g stroke="#140a05" stroke-opacity="0.55" stroke-width="1.3" stroke-linecap="round">
+                        <path d="M210 432 Q209 462 207 492"/>
+                        <path d="M219 428 Q221 460 220 494"/>
+                        <path d="M229 432 Q231 462 233 492"/>
+                    </g>
+                    <path d="M215 446 Q216 468 215 489" stroke="#6b442a" stroke-opacity="0.34" stroke-width="1" fill="none"/>
+                </g>
+
+                <!-- Dense Inner Pine Silhouette Core (Full Bottom Skirt, Zero Gaps) -->
+                <path d="M220 66
+                         C194 116, 138 196, 86 286
+                         C52 346, 30 398, 18 440
+                         Q118 464, 220 458
+                         Q322 464, 422 440
+                         C410 398, 388 346, 354 286
+                         C302 196, 246 116, 220 66 Z"
+                      fill="url(#pineCoreGrad)"/>
+
+                <!-- Procedurally Generated Lush Full-Skirt Fir Tiers & Pine Needles -->
+                <g id="treeFoliageGroup"></g>
+
+                <!-- Draped Garland Wires -->
+                <g stroke="#03120b" stroke-opacity="0.55" stroke-width="1.4" fill="none" stroke-linecap="round">
+                    <path d="M174 138 Q220 164 272 146"/>
+                    <path d="M142 196 Q220 232 302 204"/>
+                    <path d="M110 258 Q220 300 334 264"/>
+                    <path d="M78 324 Q220 374 366 330"/>
+                    <path d="M46 390 Q220 442 396 396"/>
+                </g>
+
+                <!-- Vibrant Multicolored Garland Lights -->
+                <g id="garlandLightsGroup"></g>
+
+                <!-- Realistic Volumetric 3D Metallic Star Topper (Unclipped Glow) -->
+                <g id="treeStarGroup" transform="translate(220, 42)">
+                    <!-- Wide Soft Ambient Radial Glow (never clipped thanks to viewBox & overflow:visible) -->
+                    <circle class="star-glow-anim" cx="0" cy="0" r="66" fill="url(#starAmbientGlow)"/>
+
+                    <!-- Subtle Light Rays -->
+                    <g stroke="#fef08a" stroke-linecap="round" opacity="0.38">
+                        <line x1="0" y1="-54" x2="0" y2="54" stroke-width="1.2"/>
+                        <line x1="-52" y1="0" x2="52" y2="0" stroke-width="1.2"/>
+                        <line x1="-32" y1="-32" x2="32" y2="32" stroke-width="0.9"/>
+                        <line x1="32" y1="-32" x2="-32" y2="32" stroke-width="0.9"/>
+                    </g>
+
+                    <!-- Brass Spiral Mount to Tree Top -->
+                    <path d="M-4 22 C-8 27, 8 29, 4 34 C0 38, -7 40, 0 45"
+                          fill="none" stroke="url(#potGoldBand)" stroke-width="2.6" stroke-linecap="round"/>
+
+                    <!-- 10 Sculpted 3D Metallic Facets (Alternating Lit & Shaded Halves) -->
+                    <!-- Top Spike -->
+                    <polygon points="0,0 0,-34 -9.5,-13" fill="url(#starFacetBright)"/>
+                    <polygon points="0,0 0,-34 9.5,-13" fill="url(#starFacetMid)"/>
+                    <!-- Top-Right Spike -->
+                    <polygon points="0,0 32.3,-10.5 9.5,-13" fill="url(#starFacetBright)"/>
+                    <polygon points="0,0 32.3,-10.5 15.4,5" fill="url(#starFacetDark)"/>
+                    <!-- Bottom-Right Spike -->
+                    <polygon points="0,0 20,27.5 15.4,5" fill="url(#starFacetMid)"/>
+                    <polygon points="0,0 20,27.5 0,16.2" fill="url(#starFacetDark)"/>
+                    <!-- Bottom-Left Spike -->
+                    <polygon points="0,0 -20,27.5 0,16.2" fill="url(#starFacetMid)"/>
+                    <polygon points="0,0 -20,27.5 -15.4,5" fill="url(#starFacetBright)"/>
+                    <!-- Top-Left Spike -->
+                    <polygon points="0,0 -32.3,-10.5 -15.4,5" fill="url(#starFacetMid)"/>
+                    <polygon points="0,0 -32.3,-10.5 -9.5,-13" fill="url(#starFacetBright)"/>
+
+                    <!-- Polished Ridge Highlights -->
+                    <g stroke="#fffbeb" stroke-width="0.9" stroke-opacity="0.72" stroke-linecap="round">
+                        <line x1="0" y1="0" x2="0" y2="-33"/>
+                        <line x1="0" y1="0" x2="31" y2="-10"/>
+                        <line x1="0" y1="0" x2="-31" y2="-10"/>
+                        <line x1="0" y1="0" x2="-19" y2="26"/>
+                        <line x1="0" y1="0" x2="19" y2="26"/>
+                    </g>
+
+                    <!-- Bright Center Specular Spark -->
+                    <circle cx="0" cy="-1" r="3.2" fill="#ffffff" opacity="0.88"/>
+                </g>
+            </svg>
+
+            <!-- Hanging Ornaments & Sparkle Effects -->
+            <div id="ornamentsLayer"></div>
+            <div id="sparklesLayer"></div>
+        </section>
+
+        <!-- Clean Pulsing QR Code on the Right (No Glowing Border) -->
+        <aside class="qr-column" aria-label="QR-код для украшения ёлки">
+            <div class="qr-card">
+                <div id="qrCodeContainer"></div>
+            </div>
+            <div class="qr-caption">Укрась ёлку</div>
+        </aside>
+    </main>
+
+    <!-- Bottom-Left Minimal Controls -->
+    <div class="projector-controls">
+        <button id="btnDemoDraw" class="ctrl-btn" title="Открыть рисовалку (D)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 19l7-7 3 3-7 7-3-3z"/>
+                <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
+                <path d="M2 2l7.586 7.586"/>
+                <circle cx="11" cy="11" r="2"/>
+            </svg>
+            <span>Нарисовать шар (демо)</span>
+        </button>
+
+        <button id="btnResetTree" class="ctrl-btn ctrl-secondary" title="Сбросить ёлку (R)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+            </svg>
+            <span>Сбросить</span>
+        </button>
+
+        <button id="btnFullscreen" class="ctrl-btn ctrl-secondary" title="Полный экран (F)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+            </svg>
+            <span>Полный экран</span>
+        </button>
+    </div>
+
+    <!-- OLED Ornament Drawing Studio Overlay (Mobile QR Mode & Demo Mode) -->
+    <div id="studioOverlay" role="dialog" aria-modal="true" aria-label="Студия рисования шара">
+        <div class="studio-shell">
+            <!-- Header -->
+            <div class="flex items-center justify-between px-5 pt-4 pb-2 border-b border-white/10">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                    <h2 class="text-sm font-bold tracking-wide text-white">Создай свой шар</h2>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button id="btnUndo" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition" title="Отменить">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 7v6h6"/>
+                            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+                        </svg>
+                    </button>
+                    <button id="btnClear" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition" title="Очистить узор">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 6h18"/>
+                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
+                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+                        </svg>
+                    </button>
+                    <button id="btnCloseStudio" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 hover:text-white transition" title="Закрыть">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 6 6 18"/>
+                            <path d="m6 6 12 12"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Scrollable Studio Body -->
+            <div class="studio-scroll px-5 pb-5">
+                <!-- Interactive Round Ornament Canvas -->
+                <div class="pt-4 pb-2 flex flex-col items-center">
+                    <div id="ornamentPreviewWrap">
+                        <div class="studio-loop"></div>
+                        <div class="studio-cap"></div>
+                        <canvas id="ornamentCanvas" width="480" height="480"></canvas>
+                    </div>
+                    <p id="canvasHint" class="text-[11px] text-white/45 mt-1.5 text-center">
+                        Рисуй прямо на шаре пальцем или мышью
+                    </p>
+                </div>
+
+                <!-- Segmented Mode Switcher -->
+                <div class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-white/[0.05] border border-white/[0.08] mt-2 mb-3.5">
+                    <button id="tabBrush" class="pill-option active border-0">Кисть</button>
+                    <button id="tabStamp" class="pill-option border-0">Штампы</button>
+                    <button id="tabBase" class="pill-option border-0">Шар</button>
+                </div>
+
+                <!-- Panel 1: Brush Tools -->
+                <div id="panelBrush" class="space-y-3.5">
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-white/45 mb-2">Эффект кисти</div>
+                        <div id="brushTypesGrid" class="grid grid-cols-3 gap-1.5"></div>
+                    </div>
+
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-white/45 mb-2">Цвет кисти</div>
+                        <div id="brushColorsGrid" class="flex flex-wrap gap-2"></div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-white/45 mb-1.5">
+                            <span>Толщина</span>
+                            <span id="brushSizeVal" class="text-white/80">14 px</span>
+                        </div>
+                        <input id="brushSizeSlider" type="range" min="4" max="38" value="14" class="studio-slider">
+                    </div>
+                </div>
+
+                <!-- Panel 2: Interactive Tap-to-Place Stamps -->
+                <div id="panelStamp" class="space-y-3.5 hidden">
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-white/45 mb-2">Выбери узор и нажми на шар</div>
+                        <div id="stampTypesGrid" class="grid grid-cols-4 gap-1.5"></div>
+                    </div>
+
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-white/45 mb-2">Цвет узора</div>
+                        <div id="stampColorsGrid" class="flex flex-wrap gap-2"></div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-white/45 mb-1.5">
+                            <span>Размер штампа</span>
+                            <span id="stampSizeVal" class="text-white/80">42 px</span>
+                        </div>
+                        <input id="stampSizeSlider" type="range" min="20" max="76" value="42" class="studio-slider">
+                    </div>
+                </div>
+
+                <!-- Panel 3: Ornament Base Color & Finish -->
+                <div id="panelBase" class="space-y-3.5 hidden">
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-white/45 mb-2">Цвет шара</div>
+                        <div id="baseColorsGrid" class="flex flex-wrap gap-2"></div>
+                    </div>
+
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-white/45 mb-2">Покрытие</div>
+                        <div id="finishTypesGrid" class="grid grid-cols-2 gap-1.5"></div>
+                    </div>
+                </div>
+
+                <!-- Primary Hang Button -->
+                <button id="btnHangOrnament"
+                        class="w-full mt-5 py-3.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-zinc-950 font-extrabold text-sm tracking-wide transition active:scale-[0.98] flex items-center justify-center gap-2">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2v6"/>
+                        <circle cx="12" cy="14" r="7"/>
+                        <path d="M9 14l2 2 4-4"/>
+                    </svg>
+                    <span>Повесить на ёлку</span>
+                </button>
+            </div>
+
+            <!-- Success Confirmation Screen (Mobile Standalone Mode) -->
+            <div id="studioSuccessOverlay" class="hidden absolute inset-0 bg-[#0b0b0f]/96 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+                <div class="w-16 h-16 rounded-full bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center mb-4">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"/>
+                    </svg>
+                </div>
+                <h3 class="text-xl font-extrabold text-white mb-2">Шар летит на ёлку!</h3>
+                <p class="text-sm text-white/60 mb-6 max-w-xs">
+                    Посмотри на большой экран — твой шар уже плавно опускается на свободную ветку.
+                </p>
+                <div class="flex flex-col gap-2.5 w-full max-w-xs">
+                    <button id="btnDrawAnother" class="w-full py-3 rounded-2xl bg-white text-zinc-950 font-bold text-sm hover:bg-zinc-200 transition">
+                        Нарисовать ещё один
+                    </button>
+                    <button id="btnBackToTree" class="w-full py-3 rounded-2xl bg-white/10 text-white font-semibold text-sm hover:bg-white/15 transition">
+                        Посмотреть ёлку
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Reset Confirmation Modal (No browser confirm()) -->
+    <div id="resetModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="w-full max-w-xs bg-[#111116] border border-white/12 rounded-3xl p-6 text-center">
+            <h3 class="text-base font-bold text-white mb-2">Очистить ёлку?</h3>
+            <p class="text-xs text-white/60 mb-5">Все нарисованные шарики будут сняты с веток.</p>
+            <div class="grid grid-cols-2 gap-2.5">
+                <button id="btnCancelReset" class="py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition">
+                    Отмена
+                </button>
+                <button id="btnConfirmReset" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition">
+                    Очистить
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toastBox"></div>
+
+    <!-- Main Application Module -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ---------------------------------------------------------
+        // 1. GLOBAL STATE, MODE DETECTION & TREE SLOT COORDINATES
+        // ---------------------------------------------------------
+        const urlParams = new URLSearchParams(window.location.search);
+        const isStandaloneDrawMode = urlParams.get('mode') === 'draw';
+
+        let cloudEnabled = false;
+        let auth = null;
+        let db = null;
+        let currentUser = null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'interactive-christmas-tree';
+
+        const renderedOrnaments = new Map();
+        let initialCloudSyncDone = false;
+
+        // 30 balanced branch coordinates (% relative to #treeStage) matching the 9-tier spruce
+        const TREE_SLOTS = [
+            // Upper crown
+            { x: 50, y: 24 },
+            { x: 44, y: 31 }, { x: 56, y: 31 },
+            // Upper-mid tiers
+            { x: 39, y: 38 }, { x: 50, y: 39 }, { x: 61, y: 38 },
+            { x: 34, y: 45 }, { x: 45, y: 46 }, { x: 55, y: 46 }, { x: 66, y: 45 },
+            // Mid tiers
+            { x: 29, y: 52 }, { x: 39, y: 53 }, { x: 50, y: 53 }, { x: 61, y: 53 }, { x: 71, y: 52 },
+            // Lower-mid tiers
+            { x: 24, y: 60 }, { x: 34, y: 61 }, { x: 45, y: 61 }, { x: 55, y: 61 }, { x: 66, y: 61 }, { x: 76, y: 60 },
+            // Full bottom skirt
+            { x: 18, y: 68 }, { x: 28, y: 69 }, { x: 38, y: 69 }, { x: 50, y: 69 }, { x: 62, y: 69 }, { x: 72, y: 69 }, { x: 82, y: 68 },
+            { x: 32, y: 75 }, { x: 68, y: 75 }
+        ];
+        const MAX_ORNAMENTS = TREE_SLOTS.length;
+
+        // ---------------------------------------------------------
+        // 2. TOAST NOTIFICATION HELPER
+        // ---------------------------------------------------------
+        let toastTimer = null;
+        function showToast(message) {
+            const box = document.getElementById('toastBox');
+            if (!box) return;
+            box.textContent = message;
+            box.classList.add('show');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => box.classList.remove('show'), 2400);
+        }
+
+        // ---------------------------------------------------------
+        // 3. LUSH LAYERED FEATHERY SPRUCE TREE GENERATOR
+        // ---------------------------------------------------------
+        function buildLushSpruceTree() {
+            const foliageGroup = document.getElementById('treeFoliageGroup');
+            if (!foliageGroup) return;
+            foliageGroup.innerHTML = '';
+
+            const NS = 'http://www.w3.org/2000/svg';
+            const mk = (tag, attrs) => {
+                const el = document.createElementNS(NS, tag);
+                for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+                return el;
+            };
+
+            // Deterministic pseudo-random generator for organic fluffy symmetry
+            let seed = 7319;
+            const rand = () => {
+                seed = (seed * 16807) % 2147483647;
+                return (seed - 1) / 2147483646;
+            };
+
+            // 11 dense overlapping tiers from full bottom skirt up to crown
+            const tiers = [
+                { y: 446, halfW: 210, boughs: 15, len: 54, needleLen: 17.5 },
+                { y: 410, halfW: 194, boughs: 14, len: 51, needleLen: 17.0 },
+                { y: 374, halfW: 176, boughs: 13, len: 48, needleLen: 16.5 },
+                { y: 338, halfW: 158, boughs: 12, len: 46, needleLen: 15.8 },
+                { y: 302, halfW: 139, boughs: 11, len: 43, needleLen: 15.0 },
+                { y: 266, halfW: 120, boughs: 10, len: 40, needleLen: 14.2 },
+                { y: 230, halfW: 100, boughs: 9,  len: 37, needleLen: 13.5 },
+                { y: 194, halfW: 81,  boughs: 8,  len: 34, needleLen: 12.6 },
+                { y: 158, halfW: 61,  boughs: 7,  len: 30, needleLen: 11.8 },
+                { y: 124, halfW: 42,  boughs: 6,  len: 26, needleLen: 10.8 },
+                { y: 94,  halfW: 23,  boughs: 5,  len: 22, needleLen: 9.8  }
+            ];
+
+            // Helper to emit a fluffy pine sprig made of dense individual needles
+            function emitFluffySprig(buffers, sx, sy, angle, length, nLen, densityScale) {
+                const steps = Math.max(6, Math.round(11 * densityScale));
+                const cosA = Math.cos(angle);
+                const sinA = Math.sin(angle);
+
+                for (let s = 0; s <= steps; s++) {
+                    const t = s / steps; // 0 at base, 1 at tip
+                    const px = sx + cosA * length * t;
+                    const py = sy + sinA * length * t + Math.sin(t * Math.PI) * 3.5;
+
+                    // Needles taper slightly near the very tip, fluffier in the middle
+                    const taper = 0.72 + Math.sin(t * Math.PI * 0.85) * 0.42;
+                    const localLen = nLen * taper;
+
+                    // Fan needles outward to both sides of the sprig
+                    const sides = [-1, 1];
+                    for (const side of sides) {
+                        // Deep shadow base needle
+                        const aDark = angle + side * (0.68 + rand() * 0.48);
+                        const lDark = localLen * (0.95 + rand() * 0.35);
+                        buffers.dark.push(
+                            `M${px.toFixed(1)} ${py.toFixed(1)}L${(px + Math.cos(aDark) * lDark).toFixed(1)} ${(py + Math.sin(aDark) * lDark).toFixed(1)}`
+                        );
+
+                        // Main lush mid-green needle
+                        const aMid = angle + side * (0.45 + rand() * 0.52);
+                        const lMid = localLen * (0.85 + rand() * 0.35);
+                        buffers.mid.push(
+                            `M${px.toFixed(1)} ${py.toFixed(1)}L${(px + Math.cos(aMid) * lMid).toFixed(1)} ${(py + Math.sin(aMid) * lMid).toFixed(1)}`
+                        );
+
+                        // Bright emerald front needle (more concentrated toward outer half)
+                        if (t > 0.18) {
+                            const aBright = angle + side * (0.32 + rand() * 0.46);
+                            const lBright = localLen * (0.76 + rand() * 0.32);
+                            buffers.bright.push(
+                                `M${px.toFixed(1)} ${py.toFixed(1)}L${(px + Math.cos(aBright) * lBright).toFixed(1)} ${(py + Math.sin(aBright) * lBright).toFixed(1)}`
+                            );
+                        }
+
+                        // Sunlit outer tip needles
+                        if (t > 0.52 && rand() > 0.22) {
+                            const aTip = angle + side * (0.24 + rand() * 0.42);
+                            const lTip = localLen * (0.65 + rand() * 0.3);
+                            buffers.tip.push(
+                                `M${px.toFixed(1)} ${py.toFixed(1)}L${(px + Math.cos(aTip) * lTip).toFixed(1)} ${(py + Math.sin(aTip) * lTip).toFixed(1)}`
+                            );
+                        }
+                    }
+
+                    // Occasional delicate light-mint highlight needle
+                    if (t > 0.62 && rand() > 0.58) {
+                        const aFrost = angle + (rand() - 0.5) * 1.1;
+                        const lFrost = localLen * (0.55 + rand() * 0.32);
+                        buffers.frost.push(
+                            `M${px.toFixed(1)} ${py.toFixed(1)}L${(px + Math.cos(aFrost) * lFrost).toFixed(1)} ${(py + Math.sin(aFrost) * lFrost).toFixed(1)}`
+                        );
+                    }
+                }
+
+                // Dense radiating rosette of needles at the very tip of the branch
+                const tipX = sx + cosA * length;
+                const tipY = sy + sinA * length;
+                for (let k = 0; k < 7; k++) {
+                    const spread = ((k / 6) - 0.5) * 1.45;
+                    const ta = angle + spread + (rand() - 0.5) * 0.16;
+                    const tl = nLen * (0.68 + rand() * 0.38);
+                    const target = k % 2 === 0 ? buffers.tip : buffers.bright;
+                    target.push(
+                        `M${tipX.toFixed(1)} ${tipY.toFixed(1)}L${(tipX + Math.cos(ta) * tl).toFixed(1)} ${(tipY + Math.sin(ta) * tl).toFixed(1)}`
+                    );
+                }
+            }
+
+            tiers.forEach((tier, tIdx) => {
+                const tierGroup = mk('g', { filter: 'url(#boughShadow)' });
+
+                // 1. Deep pine under-volume skirt so there are zero bald gaps
+                const skirtPts = [];
+                const skirtSegs = tier.boughs * 2;
+                const topY = tier.y - tier.len * 0.92;
+                skirtPts.push(`M ${(220 - tier.halfW * 0.72).toFixed(1)} ${topY.toFixed(1)}`);
+                for (let i = 0; i <= skirtSegs; i++) {
+                    const u = i / skirtSegs;
+                    const x = 220 - tier.halfW * 0.96 + u * tier.halfW * 1.92;
+                    const arch = Math.cos((u - 0.5) * Math.PI) * 16;
+                    const jagged = (i % 2 === 0 ? 6 : -3) + (rand() - 0.5) * 4;
+                    skirtPts.push(`L ${x.toFixed(1)} ${(tier.y + arch + jagged).toFixed(1)}`);
+                }
+                skirtPts.push(`L ${(220 + tier.halfW * 0.72).toFixed(1)} ${topY.toFixed(1)} Z`);
+                tierGroup.appendChild(mk('path', {
+                    d: skirtPts.join(' '),
+                    fill: 'url(#spruceDeepGrad)'
+                }));
+
+                // Batched needle path buffers per shade for crisp, fast rendering
+                const buffers = { dark: [], mid: [], bright: [], tip: [], frost: [] };
+
+                // 2. Main radiating boughs across the tier
+                for (let b = 0; b < tier.boughs; b++) {
+                    const u = tier.boughs === 1 ? 0.5 : b / (tier.boughs - 1);
+                    const rel = (u - 0.5) * 2; // -1 (far left) to +1 (far right)
+
+                    const startX = 220 + rel * (tier.halfW * 0.74) + (rand() - 0.5) * 6;
+                    const startY = tier.y - tier.len * 0.52 + (1 - Math.abs(rel)) * 10 + (rand() - 0.5) * 5;
+
+                    // Outer boughs fan outward & slightly down; center boughs drape forward
+                    const baseAngle = Math.PI / 2 - rel * 0.96 + (rand() - 0.5) * 0.14;
+                    const boughLen = tier.len * (0.86 + (1 - Math.abs(rel) * 0.25) * 0.22 + rand() * 0.12);
+
+                    emitFluffySprig(buffers, startX, startY, baseAngle, boughLen, tier.needleLen, 1.0);
+
+                    // Secondary overlapping front sub-sprig for extra fluffiness & depth
+                    const subAngle = baseAngle + (rel >= 0 ? 0.26 : -0.26) + (rand() - 0.5) * 0.18;
+                    const subX = startX + Math.cos(baseAngle) * boughLen * 0.28;
+                    const subY = startY + Math.sin(baseAngle) * boughLen * 0.28 - 4;
+                    emitFluffySprig(buffers, subX, subY, subAngle, boughLen * 0.68, tier.needleLen * 0.9, 0.78);
+                }
+
+                // Append batched needle layers from darkest (back) to brightest (front)
+                const layers = [
+                    { d: buffers.dark.join(''),   stroke: '#06321e', width: 2.5, opacity: 0.96 },
+                    { d: buffers.mid.join(''),    stroke: '#105c3a', width: 2.0, opacity: 0.95 },
+                    { d: buffers.bright.join(''), stroke: '#1c8756', width: 1.55, opacity: 0.92 },
+                    { d: buffers.tip.join(''),    stroke: '#34c481', width: 1.2, opacity: 0.85 },
+                    { d: buffers.frost.join(''),  stroke: '#86efac', width: 0.9, opacity: 0.52 }
+                ];
+
+                layers.forEach((l) => {
+                    if (!l.d) return;
+                    tierGroup.appendChild(mk('path', {
+                        d: l.d,
+                        fill: 'none',
+                        stroke: l.stroke,
+                        'stroke-width': l.width,
+                        'stroke-linecap': 'round',
+                        opacity: l.opacity
+                    }));
+                });
+
+                foliageGroup.appendChild(tierGroup);
+            });
+
+            // Fluffy needle-covered crown apex spire right below the star
+            const apexGroup = mk('g', { filter: 'url(#boughShadow)' });
+            const apexBuffers = { dark: [], mid: [], bright: [], tip: [], frost: [] };
+            emitFluffySprig(apexBuffers, 220, 96, -Math.PI / 2, 34, 9.2, 0.9);
+            emitFluffySprig(apexBuffers, 220, 92, -Math.PI / 2 - 0.42, 24, 8.6, 0.7);
+            emitFluffySprig(apexBuffers, 220, 92, -Math.PI / 2 + 0.42, 24, 8.6, 0.7);
+            [
+                { d: apexBuffers.dark.join(''),   stroke: '#06321e', width: 2.2, opacity: 0.96 },
+                { d: apexBuffers.mid.join(''),    stroke: '#105c3a', width: 1.8, opacity: 0.95 },
+                { d: apexBuffers.bright.join(''), stroke: '#1c8756', width: 1.4, opacity: 0.92 },
+                { d: apexBuffers.tip.join(''),    stroke: '#34c481', width: 1.1, opacity: 0.88 },
+                { d: apexBuffers.frost.join(''),  stroke: '#86efac', width: 0.85, opacity: 0.55 }
+            ].forEach((l) => {
+                if (!l.d) return;
+                apexGroup.appendChild(mk('path', {
+                    d: l.d,
+                    fill: 'none',
+                    stroke: l.stroke,
+                    'stroke-width': l.width,
+                    'stroke-linecap': 'round',
+                    opacity: l.opacity
+                }));
+            });
+            foliageGroup.appendChild(apexGroup);
+        }
+
+        // ---------------------------------------------------------
+        // 4. VIBRANT MULTICOLORED GARLAND LIGHTS GENERATOR
+        // ---------------------------------------------------------
+        function buildGarlandLights() {
+            const group = document.getElementById('garlandLightsGroup');
+            if (!group) return;
+            group.innerHTML = '';
+
+            const NS = 'http://www.w3.org/2000/svg';
+            const mk = (tag, attrs) => {
+                const el = document.createElementNS(NS, tag);
+                for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+                return el;
+            };
+
+            // Quadratic Bezier curves matching the 5 draped wires
+            const wires = [
+                { p0: [174, 138], p1: [220, 164], p2: [272, 146], count: 7 },
+                { p0: [142, 196], p1: [220, 232], p2: [302, 204], count: 9 },
+                { p0: [110, 258], p1: [220, 300], p2: [334, 264], count: 11 },
+                { p0: [78,  324], p1: [220, 374], p2: [366, 330], count: 13 },
+                { p0: [46,  390], p1: [220, 442], p2: [396, 396], count: 15 }
+            ];
+
+            // Bright festive saturated bulb colors
+            const palette = [
+                '#ff2a55', // Vivid Ruby
+                '#ffd60a', // Bright Gold
+                '#00e5ff', // Electric Cyan
+                '#ff4dff', // Vivid Magenta
+                '#22ff88', // Emerald Neon
+                '#ff7b00'  // Vibrant Tangerine
+            ];
+
+            let idx = 0;
+            wires.forEach((w) => {
+                for (let i = 0; i < w.count; i++) {
+                    const t = (i + 0.5) / w.count;
+                    const mt = 1 - t;
+                    const x = mt * mt * w.p0[0] + 2 * mt * t * w.p1[0] + t * t * w.p2[0];
+                    const y = mt * mt * w.p0[1] + 2 * mt * t * w.p1[1] + t * t * w.p2[1];
+                    const color = palette[idx % palette.length];
+                    const dur = (1.6 + ((idx * 37) % 14) * 0.14).toFixed(2);
+                    const delay = (((idx * 23) % 20) * 0.12).toFixed(2);
+
+                    const bulbWrap = mk('g', {
+                        class: 'garland-bulb',
+                        style: `--twinkle-dur:${dur}s; --twinkle-delay:${delay}s;`
+                    });
+
+                    // Outer colored glow
+                    bulbWrap.appendChild(mk('circle', {
+                        cx: x.toFixed(1),
+                        cy: (y + 2).toFixed(1),
+                        r: '6.5',
+                        fill: color,
+                        opacity: '0.42',
+                        filter: 'url(#bulbGlow)'
+                    }));
+
+                    // Bright bulb body
+                    bulbWrap.appendChild(mk('circle', {
+                        cx: x.toFixed(1),
+                        cy: (y + 2).toFixed(1),
+                        r: '3.6',
+                        fill: color
+                    }));
+
+                    // White hot core
+                    bulbWrap.appendChild(mk('circle', {
+                        cx: (x - 0.8).toFixed(1),
+                        cy: (y + 1.2).toFixed(1),
+                        r: '1.3',
+                        fill: '#ffffff',
+                        opacity: '0.92'
+                    }));
+
+                    group.appendChild(bulbWrap);
+                    idx++;
+                }
+            });
+        }
+
+        // ---------------------------------------------------------
+        // 5. RESPONSIVE PARALLAX SNOWFALL ANIMATION
+        // ---------------------------------------------------------
+        function initSnowfall() {
+            const canvas = document.getElementById('snowCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            let w = 0, h = 0;
+            let flakes = [];
+
+            function resize() {
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                w = window.innerWidth;
+                h = window.innerHeight;
+                canvas.width = Math.floor(w * dpr);
+                canvas.height = Math.floor(h * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                const targetCount = Math.min(140, Math.max(55, Math.floor((w * h) / 14000)));
+                flakes = Array.from({ length: targetCount }, () => ({
+                    x: Math.random() * w,
+                    y: Math.random() * h,
+                    r: 1.0 + Math.random() * 2.8,
+                    vy: 0.45 + Math.random() * 1.15,
+                    vx: (Math.random() - 0.5) * 0.45,
+                    phase: Math.random() * Math.PI * 2,
+                    alpha: 0.28 + Math.random() * 0.65
+                }));
+            }
+
+            resize();
+            window.addEventListener('resize', resize);
+
+            function tick() {
+                ctx.clearRect(0, 0, w, h);
+                for (const f of flakes) {
+                    f.phase += 0.012;
+                    f.y += f.vy;
+                    f.x += f.vx + Math.sin(f.phase) * 0.35;
+
+                    if (f.y > h + 8) {
+                        f.y = -8;
+                        f.x = Math.random() * w;
+                    }
+                    if (f.x < -8) f.x = w + 8;
+                    if (f.x > w + 8) f.x = -8;
+
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
+                    ctx.fill();
+                }
+                requestAnimationFrame(tick);
+            }
+            requestAnimationFrame(tick);
+        }
+
+        // ---------------------------------------------------------
+        // 6. QR CODE GENERATOR
+        // ---------------------------------------------------------
+        function initQRCode() {
+            const container = document.getElementById('qrCodeContainer');
+            if (!container) return;
+            container.innerHTML = '';
+
+            let drawUrl = 'https://example.com/?mode=draw';
+            try {
+                const u = new URL(window.location.href);
+                if (u.protocol === 'http:' || u.protocol === 'https:') {
+                    u.searchParams.set('mode', 'draw');
+                    drawUrl = u.toString();
+                }
+            } catch (_) {
+                // Keep fallback URL if running in an isolated iframe/srcdoc
+            }
+
+            try {
+                if (typeof QRCode !== 'undefined') {
+                    new QRCode(container, {
+                        text: drawUrl,
+                        width: 180,
+                        height: 180,
+                        colorDark: '#09090b',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                }
+            } catch (err) {
+                console.warn('QR generation fallback:', err);
+            }
+        }
+
+        // ---------------------------------------------------------
+        // 7. ORNAMENT PLACEMENT, FALLING ANIMATION & FIFO LOGIC
+        // ---------------------------------------------------------
+        function spawnSparkles(xPct, yPct, count = 16) {
+            const layer = document.getElementById('sparklesLayer');
+            if (!layer) return;
+            const colors = ['#fde047', '#ffffff', '#34d399', '#38bdf8', '#fb7185'];
+
+            for (let i = 0; i < count; i++) {
+                const dot = document.createElement('div');
+                dot.className = 'sparkle-dot';
+                const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+                const dist = 20 + Math.random() * 38;
+                const size = 3 + Math.random() * 4.5;
+                dot.style.left = `${xPct}%`;
+                dot.style.top = `${yPct}%`;
+                dot.style.width = `${size}px`;
+                dot.style.height = `${size}px`;
+                dot.style.background = colors[i % colors.length];
+                dot.style.setProperty('--dx', `${(Math.cos(angle) * dist).toFixed(1)}px`);
+                dot.style.setProperty('--dy', `${(Math.sin(angle) * dist).toFixed(1)}px`);
+                layer.appendChild(dot);
+                setTimeout(() => dot.remove(), 950);
+            }
+        }
+
+        function findFreeSlotIndex() {
+            const occupied = new Set();
+            for (const entry of renderedOrnaments.values()) {
+                occupied.add(entry.slotIndex);
+            }
+            const free = [];
+            for (let i = 0; i < MAX_ORNAMENTS; i++) {
+                if (!occupied.has(i)) free.push(i);
+            }
+            if (free.length === 0) return -1;
+            return free[Math.floor(Math.random() * free.length)];
+        }
+
+        function removeOrnamentFromTree(id, withSparkles = true) {
+            const entry = renderedOrnaments.get(id);
+            if (!entry) return;
+            renderedOrnaments.delete(id);
+
+            if (withSparkles && TREE_SLOTS[entry.slotIndex]) {
+                const slot = TREE_SLOTS[entry.slotIndex];
+                spawnSparkles(slot.x, slot.y, 12);
+            }
+
+            entry.el.classList.remove('swaying');
+            entry.el.classList.add('vanishing');
+            setTimeout(() => entry.el.remove(), 780);
+        }
+
+        function addOrnamentToTree(item, animateFall = true) {
+            if (!item || !item.id || renderedOrnaments.has(item.id)) return;
+
+            const layer = document.getElementById('ornamentsLayer');
+            if (!layer) return;
+
+            let slotIndex = typeof item.slotIndex === 'number' && item.slotIndex >= 0 && item.slotIndex < MAX_ORNAMENTS
+                ? item.slotIndex
+                : findFreeSlotIndex();
+
+            // If full, remove oldest ornament (FIFO)
+            if (slotIndex === -1) {
+                let oldestId = null;
+                let oldestTime = Infinity;
+                for (const [id, entry] of renderedOrnaments.entries()) {
+                    if (entry.createdAt < oldestTime) {
+                        oldestTime = entry.createdAt;
+                        oldestId = id;
+                    }
+                }
+                if (oldestId) {
+                    slotIndex = renderedOrnaments.get(oldestId).slotIndex;
+                    removeOrnamentFromTree(oldestId, true);
+                } else {
+                    slotIndex = 0;
+                }
+            }
+
+            const slot = TREE_SLOTS[slotIndex];
+            const el = document.createElement('div');
+            el.className = 'tree-ornament';
+            el.style.left = `${slot.x}%`;
+            el.style.setProperty('--sway-dur', `${(3.8 + Math.random() * 1.8).toFixed(2)}s`);
+            el.style.setProperty('--sway-delay', `${(Math.random() * 2).toFixed(2)}s`);
+
+            el.innerHTML = `
+                <div class="ornament-loop"></div>
+                <div class="ornament-cap"></div>
+                <img class="ornament-img" src="${item.imageData}" alt="Ёлочный шар" />
+            `;
+
+            renderedOrnaments.set(item.id, {
+                el,
+                slotIndex,
+                createdAt: item.createdAt || Date.now()
+            });
+
+            if (animateFall) {
+                el.style.top = '-12%';
+                el.style.opacity = '0';
+                el.style.transform = 'translate(-50%, -50%) scale(0.72)';
+                layer.appendChild(el);
+
+                // Trigger smooth slow descent from top onto the branch
+                requestAnimationFrame(() => {
+                    el.style.transition = 'top 2.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease, transform 2.4s cubic-bezier(0.22, 1, 0.36, 1)';
+                    el.style.top = `${slot.y}%`;
+                    el.style.opacity = '1';
+                    el.style.transform = 'translate(-50%, -50%) scale(1)';
+                });
+
+                setTimeout(() => {
+                    if (!el.isConnected) return;
+                    el.style.transition = '';
+                    el.classList.add('swaying');
+                    spawnSparkles(slot.x, slot.y, 18);
+                }, 2420);
+            } else {
+                el.style.top = `${slot.y}%`;
+                el.classList.add('swaying');
+                layer.appendChild(el);
+            }
+        }
+
+        // ---------------------------------------------------------
+        // 8. FIREBASE REAL-TIME SYNC (WITH SAFE LOCAL FALLBACK)
+        // ---------------------------------------------------------
+        async function initFirebase() {
+            try {
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+                    return;
+                }
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                if (!currentUser) return;
+                cloudEnabled = true;
+
+                const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'ornaments');
+                onSnapshot(
+                    colRef,
+                    (snapshot) => {
+                        const docs = [];
+                        snapshot.forEach((d) => docs.push({ id: d.id, ...d.data() }));
+                        // Sort in JS memory (no compound Firestore query)
+                        docs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+                        const liveIds = new Set(docs.map((d) => d.id));
+                        for (const existingId of Array.from(renderedOrnaments.keys())) {
+                            if (!liveIds.has(existingId)) {
+                                removeOrnamentFromTree(existingId, false);
+                            }
+                        }
+
+                        docs.forEach((item) => {
+                            if (!renderedOrnaments.has(item.id)) {
+                                addOrnamentToTree(item, initialCloudSyncDone);
+                            }
+                        });
+                        initialCloudSyncDone = true;
+                    },
+                    (err) => {
+                        console.warn('Firestore snapshot error:', err);
+                        cloudEnabled = false;
+                    }
+                );
+            } catch (err) {
+                console.warn('Running in local mode (no cloud config):', err);
+                cloudEnabled = false;
+            }
+        }
+
+        async function publishOrnament(imageData) {
+            let slotIndex = findFreeSlotIndex();
+            let oldestToDelete = null;
+
+            if (slotIndex === -1) {
+                let oldestTime = Infinity;
+                for (const [id, entry] of renderedOrnaments.entries()) {
+                    if (entry.createdAt < oldestTime) {
+                        oldestTime = entry.createdAt;
+                        oldestToDelete = { id, slotIndex: entry.slotIndex };
+                    }
+                }
+                if (oldestToDelete) {
+                    slotIndex = oldestToDelete.slotIndex;
+                } else {
+                    slotIndex = 0;
+                }
+            }
+
+            const payload = {
+                imageData,
+                slotIndex,
+                createdAt: Date.now()
+            };
+
+            if (cloudEnabled && db && currentUser) {
+                try {
+                    const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'ornaments');
+                    if (oldestToDelete) {
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ornaments', oldestToDelete.id));
+                    }
+                    await addDoc(colRef, payload);
+                    return;
+                } catch (err) {
+                    console.warn('Cloud publish failed, falling back to local:', err);
+                }
+            }
+
+            // Local immediate fallback
+            if (oldestToDelete) {
+                removeOrnamentFromTree(oldestToDelete.id, true);
+            }
+            addOrnamentToTree({ id: `local-${Date.now()}-${Math.random()}`, ...payload }, true);
+        }
+
+        async function clearAllOrnaments() {
+            if (cloudEnabled && db && currentUser) {
+                try {
+                    const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'ornaments');
+                    const snap = await getDocs(colRef);
+                    const deletes = [];
+                    snap.forEach((d) => {
+                        deletes.push(deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ornaments', d.id)));
+                    });
+                    await Promise.all(deletes);
+                } catch (err) {
+                    console.warn('Cloud reset error:', err);
+                }
+            }
+            for (const id of Array.from(renderedOrnaments.keys())) {
+                removeOrnamentFromTree(id, true);
+            }
+            showToast('Ёлка очищена');
+        }
+
+        // ---------------------------------------------------------
+        // 9. MODERN OLED ORNAMENT DRAWING STUDIO
+        // ---------------------------------------------------------
+        function initDrawingStudio() {
+            const canvas = document.getElementById('ornamentCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const SIZE = canvas.width; // 480
+            const HALF = SIZE / 2;
+
+            // Offscreen paint layer (keeps strokes & stamps separate from vibrant base + gloss)
+            const paintCanvas = document.createElement('canvas');
+            paintCanvas.width = SIZE;
+            paintCanvas.height = SIZE;
+            const paintCtx = paintCanvas.getContext('2d');
+
+            // Vibrant, saturated base & brush palettes
+            const BASE_COLORS = [
+                '#ff1744', // Bright Crimson
+                '#ff6d00', // Electric Tangerine
+                '#ffd600', // Vivid Gold
+                '#00e676', // Bright Emerald
+                '#00e5ff', // Vivid Cyan
+                '#2979ff', // Electric Royal Blue
+                '#d500f9', // Vibrant Violet
+                '#ff4081', // Hot Pink
+                '#ffffff'  // Pure Snow White
+            ];
+
+            const BRUSH_COLORS = [
+                '#ffffff', // Crisp White
+                '#ffe600', // Bright Yellow
+                '#ff1744', // Neon Red
+                '#00f5ff', // Electric Cyan
+                '#00ff88', // Bright Mint
+                '#ff4dff', // Vivid Magenta
+                '#ff9100', // Vibrant Orange
+                '#7c4dff', // Rich Indigo
+                '#111118'  // Deep Ink
+            ];
+
+            const BRUSH_TYPES = [
+                { id: 'normal',  label: 'Обычная' },
+                { id: 'neon',    label: 'Неон' },
+                { id: 'glitter', label: 'Блёстки' },
+                { id: 'rainbow', label: 'Радуга' },
+                { id: 'frost',   label: 'Иней' },
+                { id: 'eraser',  label: 'Ластик' }
+            ];
+
+            const FINISH_TYPES = [
+                { id: 'gloss',    label: 'Глянец' },
+                { id: 'matte',    label: 'Матовый' },
+                { id: 'metallic', label: 'Металлик' },
+                { id: 'pearl',    label: 'Перламутр' }
+            ];
+
+            const STAMP_TYPES = [
+                { id: 'snowflake', label: 'Снежинка' },
+                { id: 'star',      label: 'Звезда' },
+                { id: 'heart',     label: 'Сердце' },
+                { id: 'sparkle',   label: 'Искра' },
+                { id: 'tree',      label: 'Ёлочка' },
+                { id: 'diamond',   label: 'Кристалл' },
+                { id: 'dots',      label: 'Горошек' },
+                { id: 'swirl',     label: 'Спираль' }
+            ];
+
+            // Studio state
+            const state = {
+                mode: 'brush', // 'brush' | 'stamp' | 'base'
+                baseColor: BASE_COLORS[0],
+                finish: 'gloss',
+                brushType: 'normal',
+                brushColor: BRUSH_COLORS[0],
+                brushSize: 14,
+                stampType: 'snowflake',
+                stampColor: BRUSH_COLORS[0],
+                stampSize: 42,
+                rainbowHue: 0,
+                isDrawing: false,
+                lastX: 0,
+                lastY: 0,
+                history: []
+            };
+
+            function saveHistory() {
+                if (state.history.length >= 25) state.history.shift();
+                state.history.push(paintCtx.getImageData(0, 0, SIZE, SIZE));
+            }
+
+            // Composite vibrant base color + user artwork + crisp bright highlights (no muddy dark shadows)
+            function compositeOrnament() {
+                ctx.clearRect(0, 0, SIZE, SIZE);
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(HALF, HALF, HALF, 0, Math.PI * 2);
+                ctx.clip();
+
+                // 1. Vibrant Base Fill (kept bright and saturated)
+                ctx.fillStyle = state.baseColor;
+                ctx.fillRect(0, 0, SIZE, SIZE);
+
+                // Subtle luminous center lift (brightens instead of darkening)
+                const lift = ctx.createRadialGradient(HALF * 0.72, HALF * 0.65, 10, HALF, HALF, HALF * 1.05);
+                if (state.finish === 'metallic') {
+                    lift.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
+                    lift.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
+                    lift.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+                } else if (state.finish === 'pearl') {
+                    lift.addColorStop(0, 'rgba(255, 255, 255, 0.58)');
+                    lift.addColorStop(0.55, 'rgba(224, 242, 254, 0.2)');
+                    lift.addColorStop(1, 'rgba(244, 114, 182, 0.16)');
+                } else if (state.finish === 'matte') {
+                    lift.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+                    lift.addColorStop(0.75, 'rgba(255, 255, 255, 0.02)');
+                    lift.addColorStop(1, 'rgba(0, 0, 0, 0.10)');
+                } else {
+                    // Gloss
+                    lift.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
+                    lift.addColorStop(0.65, 'rgba(255, 255, 255, 0.03)');
+                    lift.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
+                }
+                ctx.fillStyle = lift;
+                ctx.fillRect(0, 0, SIZE, SIZE);
+
+                // 2. User Paint Layer
+                ctx.drawImage(paintCanvas, 0, 0);
+
+                // 3. Crisp Specular Reflection (gives clean 3D glass look without muting colors)
+                if (state.finish !== 'matte') {
+                    ctx.save();
+                    ctx.translate(HALF * 0.62, HALF * 0.52);
+                    ctx.rotate(-Math.PI / 5);
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, SIZE * 0.14, SIZE * 0.072, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = state.finish === 'gloss' ? 'rgba(255, 255, 255, 0.42)' : 'rgba(255, 255, 255, 0.30)';
+                    ctx.fill();
+                    ctx.restore();
+
+                    ctx.beginPath();
+                    ctx.arc(HALF * 0.44, HALF * 0.72, SIZE * 0.024, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+                    ctx.fill();
+                }
+
+                // Subtle crisp rim sheen
+                ctx.beginPath();
+                ctx.arc(HALF, HALF, HALF - 2, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+                ctx.lineWidth = 4;
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            // Stamp Drawing Routines (placed exactly where user taps)
+            function drawStampAt(x, y) {
+                const r = state.stampSize;
+                const col = state.stampColor;
+                paintCtx.save();
+                paintCtx.translate(x, y);
+                paintCtx.fillStyle = col;
+                paintCtx.strokeStyle = col;
+                paintCtx.lineCap = 'round';
+                paintCtx.lineJoin = 'round';
+                paintCtx.shadowColor = col;
+                paintCtx.shadowBlur = 10;
+
+                switch (state.stampType) {
+                    case 'snowflake': {
+                        paintCtx.lineWidth = Math.max(2.5, r * 0.11);
+                        for (let i = 0; i < 6; i++) {
+                            paintCtx.save();
+                            paintCtx.rotate((Math.PI / 3) * i);
+                            paintCtx.beginPath();
+                            paintCtx.moveTo(0, 0);
+                            paintCtx.lineTo(0, -r);
+                            paintCtx.moveTo(0, -r * 0.55);
+                            paintCtx.lineTo(-r * 0.26, -r * 0.78);
+                            paintCtx.moveTo(0, -r * 0.55);
+                            paintCtx.lineTo(r * 0.26, -r * 0.78);
+                            paintCtx.stroke();
+                            paintCtx.restore();
+                        }
+                        break;
+                    }
+                    case 'star': {
+                        paintCtx.beginPath();
+                        for (let i = 0; i < 10; i++) {
+                            const rad = i % 2 === 0 ? r : r * 0.44;
+                            const a = (Math.PI / 5) * i - Math.PI / 2;
+                            const px = Math.cos(a) * rad;
+                            const py = Math.sin(a) * rad;
+                            if (i === 0) paintCtx.moveTo(px, py);
+                            else paintCtx.lineTo(px, py);
+                        }
+                        paintCtx.closePath();
+                        paintCtx.fill();
+                        break;
+                    }
+                    case 'heart': {
+                        paintCtx.beginPath();
+                        paintCtx.moveTo(0, r * 0.75);
+                        paintCtx.bezierCurveTo(-r * 1.25, r * 0.1, -r * 1.1, -r * 0.95, 0, -r * 0.35);
+                        paintCtx.bezierCurveTo(r * 1.1, -r * 0.95, r * 1.25, r * 0.1, 0, r * 0.75);
+                        paintCtx.fill();
+                        break;
+                    }
+                    case 'sparkle': {
+                        paintCtx.beginPath();
+                        paintCtx.moveTo(0, -r);
+                        paintCtx.quadraticCurveTo(0, 0, r, 0);
+                        paintCtx.quadraticCurveTo(0, 0, 0, r);
+                        paintCtx.quadraticCurveTo(0, 0, -r, 0);
+                        paintCtx.quadraticCurveTo(0, 0, 0, -r);
+                        paintCtx.fill();
+                        break;
+                    }
+                    case 'tree': {
+                        paintCtx.beginPath();
+                        paintCtx.moveTo(0, -r);
+                        paintCtx.lineTo(r * 0.52, -r * 0.25);
+                        paintCtx.lineTo(r * 0.24, -r * 0.25);
+                        paintCtx.lineTo(r * 0.72, r * 0.32);
+                        paintCtx.lineTo(r * 0.36, r * 0.32);
+                        paintCtx.lineTo(r * 0.88, r * 0.85);
+                        paintCtx.lineTo(-r * 0.88, r * 0.85);
+                        paintCtx.lineTo(-r * 0.36, r * 0.32);
+                        paintCtx.lineTo(-r * 0.72, r * 0.32);
+                        paintCtx.lineTo(-r * 0.24, -r * 0.25);
+                        paintCtx.lineTo(-r * 0.52, -r * 0.25);
+                        paintCtx.closePath();
+                        paintCtx.fill();
+                        break;
+                    }
+                    case 'diamond': {
+                        paintCtx.beginPath();
+                        paintCtx.moveTo(0, -r);
+                        paintCtx.lineTo(r * 0.68, 0);
+                        paintCtx.lineTo(0, r);
+                        paintCtx.lineTo(-r * 0.68, 0);
+                        paintCtx.closePath();
+                        paintCtx.fill();
+                        break;
+                    }
+                    case 'dots': {
+                        const offsets = [[0, 0], [-0.55, -0.45], [0.55, -0.45], [-0.55, 0.45], [0.55, 0.45]];
+                        offsets.forEach(([ox, oy], idx) => {
+                            paintCtx.beginPath();
+                            paintCtx.arc(ox * r, oy * r, idx === 0 ? r * 0.28 : r * 0.18, 0, Math.PI * 2);
+                            paintCtx.fill();
+                        });
+                        break;
+                    }
+                    case 'swirl': {
+                        paintCtx.lineWidth = Math.max(3, r * 0.13);
+                        paintCtx.beginPath();
+                        for (let a = 0; a < Math.PI * 4.5; a += 0.18) {
+                            const rad = (a / (Math.PI * 4.5)) * r;
+                            const px = Math.cos(a) * rad;
+                            const py = Math.sin(a) * rad;
+                            if (a === 0) paintCtx.moveTo(px, py);
+                            else paintCtx.lineTo(px, py);
+                        }
+                        paintCtx.stroke();
+                        break;
+                    }
+                }
+                paintCtx.restore();
+                compositeOrnament();
+            }
+
+            // Brush Stroke Routine
+            function drawStrokeSegment(x1, y1, x2, y2) {
+                paintCtx.save();
+                paintCtx.lineCap = 'round';
+                paintCtx.lineJoin = 'round';
+
+                if (state.brushType === 'eraser') {
+                    paintCtx.globalCompositeOperation = 'destination-out';
+                    paintCtx.lineWidth = state.brushSize * 1.4;
+                    paintCtx.beginPath();
+                    paintCtx.moveTo(x1, y1);
+                    paintCtx.lineTo(x2, y2);
+                    paintCtx.stroke();
+                } else if (state.brushType === 'neon') {
+                    paintCtx.shadowColor = state.brushColor;
+                    paintCtx.shadowBlur = 18;
+                    paintCtx.strokeStyle = state.brushColor;
+                    paintCtx.lineWidth = state.brushSize;
+                    paintCtx.beginPath();
+                    paintCtx.moveTo(x1, y1);
+                    paintCtx.lineTo(x2, y2);
+                    paintCtx.stroke();
+
+                    paintCtx.shadowBlur = 0;
+                    paintCtx.strokeStyle = '#ffffff';
+                    paintCtx.lineWidth = Math.max(2, state.brushSize * 0.36);
+                    paintCtx.beginPath();
+                    paintCtx.moveTo(x1, y1);
+                    paintCtx.lineTo(x2, y2);
+                    paintCtx.stroke();
+                } else if (state.brushType === 'rainbow') {
+                    state.rainbowHue = (state.rainbowHue + 7) % 360;
+                    const col = `hsl(${state.rainbowHue}, 100%, 58%)`;
+                    paintCtx.shadowColor = col;
+                    paintCtx.shadowBlur = 10;
+                    paintCtx.strokeStyle = col;
+                    paintCtx.lineWidth = state.brushSize;
+                    paintCtx.beginPath();
+                    paintCtx.moveTo(x1, y1);
+                    paintCtx.lineTo(x2, y2);
+                    paintCtx.stroke();
+                } else if (state.brushType === 'glitter') {
+                    const dist = Math.hypot(x2 - x1, y2 - y1);
+                    const steps = Math.max(1, Math.ceil(dist / 6));
+                    for (let i = 0; i < steps; i++) {
+                        const t = i / steps;
+                        const cx = x1 + (x2 - x1) * t;
+                        const cy = y1 + (y2 - y1) * t;
+                        for (let p = 0; p < 3; p++) {
+                            const spread = state.brushSize * 1.3;
+                            const px = cx + (Math.random() - 0.5) * spread * 2;
+                            const py = cy + (Math.random() - 0.5) * spread * 2;
+                            const pr = 1.5 + Math.random() * (state.brushSize * 0.28);
+                            paintCtx.fillStyle = Math.random() > 0.32 ? state.brushColor : '#ffffff';
+                            paintCtx.shadowColor = state.brushColor;
+                            paintCtx.shadowBlur = 8;
+                            paintCtx.beginPath();
+                            paintCtx.arc(px, py, pr, 0, Math.PI * 2);
+                            paintCtx.fill();
+                        }
+                    }
+                } else if (state.brushType === 'frost') {
+                    paintCtx.strokeStyle = 'rgba(224, 247, 255, 0.85)';
+                    paintCtx.shadowColor = '#7dd3fc';
+                    paintCtx.shadowBlur = 12;
+                    paintCtx.lineWidth = state.brushSize * 0.7;
+                    paintCtx.beginPath();
+                    paintCtx.moveTo(x1, y1);
+                    paintCtx.lineTo(x2, y2);
+                    paintCtx.stroke();
+
+                    // Tiny frost crystals around path
+                    for (let k = 0; k < 2; k++) {
+                        const fx = x2 + (Math.random() - 0.5) * state.brushSize * 2.2;
+                        const fy = y2 + (Math.random() - 0.5) * state.brushSize * 2.2;
+                        paintCtx.fillStyle = '#ffffff';
+                        paintCtx.fillRect(fx, fy, 2.5, 2.5);
+                    }
+                } else {
+                    // Normal saturated brush
+                    paintCtx.strokeStyle = state.brushColor;
+                    paintCtx.lineWidth = state.brushSize;
+                    paintCtx.beginPath();
+                    paintCtx.moveTo(x1, y1);
+                    paintCtx.lineTo(x2, y2);
+                    paintCtx.stroke();
+                }
+
+                paintCtx.restore();
+                compositeOrnament();
+            }
+
+            // Convert pointer coordinates to 480x480 canvas space
+            function getCanvasPos(e) {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return {
+                    x: ((clientX - rect.left) / rect.width) * SIZE,
+                    y: ((clientY - rect.top) / rect.height) * SIZE
+                };
+            }
+
+            function onPointerDown(e) {
+                e.preventDefault();
+                const { x, y } = getCanvasPos(e);
+                saveHistory();
+
+                if (state.mode === 'stamp') {
+                    drawStampAt(x, y);
+                    return;
+                }
+
+                state.isDrawing = true;
+                state.lastX = x;
+                state.lastY = y;
+                drawStrokeSegment(x, y, x + 0.1, y + 0.1);
+            }
+
+            function onPointerMove(e) {
+                if (!state.isDrawing || state.mode === 'stamp') return;
+                e.preventDefault();
+                const { x, y } = getCanvasPos(e);
+                drawStrokeSegment(state.lastX, state.lastY, x, y);
+                state.lastX = x;
+                state.lastY = y;
+            }
+
+            function onPointerUp() {
+                state.isDrawing = false;
+            }
+
+            canvas.addEventListener('pointerdown', onPointerDown);
+            window.addEventListener('pointermove', onPointerMove);
+            window.addEventListener('pointerup', onPointerUp);
+            canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+
+            // Build UI Swatches & Option Pills
+            function renderSwatches(containerId, colors, getSelected, onSelect) {
+                const wrap = document.getElementById(containerId);
+                if (!wrap) return;
+                wrap.innerHTML = '';
+                colors.forEach((col) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `swatch-btn ${getSelected() === col ? 'active' : ''}`;
+                    btn.style.background = col;
+                    btn.addEventListener('click', () => {
+                        onSelect(col);
+                        renderSwatches(containerId, colors, getSelected, onSelect);
+                    });
+                    wrap.appendChild(btn);
+                });
+            }
+
+            function renderPills(containerId, items, getSelected, onSelect) {
+                const wrap = document.getElementById(containerId);
+                if (!wrap) return;
+                wrap.innerHTML = '';
+                items.forEach((item) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `pill-option ${getSelected() === item.id ? 'active' : ''}`;
+                    btn.textContent = item.label;
+                    btn.addEventListener('click', () => {
+                        onSelect(item.id);
+                        renderPills(containerId, items, getSelected, onSelect);
+                    });
+                    wrap.appendChild(btn);
+                });
+            }
+
+            renderPills('brushTypesGrid', BRUSH_TYPES, () => state.brushType, (v) => { state.brushType = v; });
+            renderSwatches('brushColorsGrid', BRUSH_COLORS, () => state.brushColor, (v) => {
+                state.brushColor = v;
+                if (state.brushType === 'eraser') {
+                    state.brushType = 'normal';
+                    renderPills('brushTypesGrid', BRUSH_TYPES, () => state.brushType, (x) => { state.brushType = x; });
+                }
+            });
+
+            renderPills('stampTypesGrid', STAMP_TYPES, () => state.stampType, (v) => { state.stampType = v; });
+            renderSwatches('stampColorsGrid', BRUSH_COLORS, () => state.stampColor, (v) => { state.stampColor = v; });
+
+            renderSwatches('baseColorsGrid', BASE_COLORS, () => state.baseColor, (v) => {
+                state.baseColor = v;
+                compositeOrnament();
+            });
+            renderPills('finishTypesGrid', FINISH_TYPES, () => state.finish, (v) => {
+                state.finish = v;
+                compositeOrnament();
+            });
+
+            // Sliders
+            const brushSlider = document.getElementById('brushSizeSlider');
+            const brushVal = document.getElementById('brushSizeVal');
+            brushSlider.addEventListener('input', () => {
+                state.brushSize = Number(brushSlider.value);
+                brushVal.textContent = `${state.brushSize} px`;
+            });
+
+            const stampSlider = document.getElementById('stampSizeSlider');
+            const stampVal = document.getElementById('stampSizeVal');
+            stampSlider.addEventListener('input', () => {
+                state.stampSize = Number(stampSlider.value);
+                stampVal.textContent = `${state.stampSize} px`;
+            });
+
+            // Mode Tabs
+            const tabBrush = document.getElementById('tabBrush');
+            const tabStamp = document.getElementById('tabStamp');
+            const tabBase = document.getElementById('tabBase');
+            const panelBrush = document.getElementById('panelBrush');
+            const panelStamp = document.getElementById('panelStamp');
+            const panelBase = document.getElementById('panelBase');
+            const canvasHint = document.getElementById('canvasHint');
+
+            function switchTab(mode) {
+                state.mode = mode;
+                [tabBrush, tabStamp, tabBase].forEach((b) => b.classList.remove('active'));
+                [panelBrush, panelStamp, panelBase].forEach((p) => p.classList.add('hidden'));
+
+                if (mode === 'brush') {
+                    tabBrush.classList.add('active');
+                    panelBrush.classList.remove('hidden');
+                    canvasHint.textContent = 'Рисуй прямо на шаре пальцем или мышью';
+                } else if (mode === 'stamp') {
+                    tabStamp.classList.add('active');
+                    panelStamp.classList.remove('hidden');
+                    canvasHint.textContent = 'Нажимай на шар, чтобы добавить выбранный узор';
+                } else {
+                    tabBase.classList.add('active');
+                    panelBase.classList.remove('hidden');
+                    canvasHint.textContent = 'Выбери цвет и покрытие шара';
+                }
+            }
+
+            tabBrush.addEventListener('click', () => switchTab('brush'));
+            tabStamp.addEventListener('click', () => switchTab('stamp'));
+            tabBase.addEventListener('click', () => switchTab('base'));
+
+            // Undo & Clear
+            document.getElementById('btnUndo').addEventListener('click', () => {
+                if (state.history.length === 0) return;
+                const prev = state.history.pop();
+                paintCtx.putImageData(prev, 0, 0);
+                compositeOrnament();
+            });
+
+            document.getElementById('btnClear').addEventListener('click', () => {
+                saveHistory();
+                paintCtx.clearRect(0, 0, SIZE, SIZE);
+                compositeOrnament();
+            });
+
+            // Studio Open / Close
+            const studioOverlay = document.getElementById('studioOverlay');
+            const successOverlay = document.getElementById('studioSuccessOverlay');
+
+            function openStudio() {
+                successOverlay.classList.add('hidden');
+                studioOverlay.classList.add('open');
+                compositeOrnament();
+            }
+
+            function closeStudio() {
+                studioOverlay.classList.remove('open');
+            }
+
+            document.getElementById('btnDemoDraw').addEventListener('click', openStudio);
+            document.getElementById('btnCloseStudio').addEventListener('click', closeStudio);
+
+            // Hang Ornament Action
+            const btnHang = document.getElementById('btnHangOrnament');
+            btnHang.addEventListener('click', async () => {
+                btnHang.disabled = true;
+                try {
+                    // Export crisp compact PNG (240x240)
+                    const out = document.createElement('canvas');
+                    out.width = 240;
+                    out.height = 240;
+                    const octx = out.getContext('2d');
+                    octx.drawImage(canvas, 0, 0, 240, 240);
+                    const imageData = out.toDataURL('image/png');
+
+                    await publishOrnament(imageData);
+
+                    // Reset paint for next ornament
+                    paintCtx.clearRect(0, 0, SIZE, SIZE);
+                    state.history = [];
+                    compositeOrnament();
+
+                    if (isStandaloneDrawMode) {
+                        successOverlay.classList.remove('hidden');
+                    } else {
+                        closeStudio();
+                    }
+                } finally {
+                    btnHang.disabled = false;
+                }
+            });
+
+            document.getElementById('btnDrawAnother').addEventListener('click', () => {
+                successOverlay.classList.add('hidden');
+            });
+
+            document.getElementById('btnBackToTree').addEventListener('click', () => {
+                successOverlay.classList.add('hidden');
+                closeStudio();
+            });
+
+            // Initial render
+            compositeOrnament();
+
+            // Auto-open studio if opened via QR link (?mode=draw)
+            if (isStandaloneDrawMode) {
+                openStudio();
+            }
+
+            return { openStudio, closeStudio };
+        }
+
+        // ---------------------------------------------------------
+        // 10. RESET MODAL, FULLSCREEN & KEYBOARD SHORTCUTS
+        // ---------------------------------------------------------
+        function initControls(studioApi) {
+            const resetModal = document.getElementById('resetModal');
+            const btnReset = document.getElementById('btnResetTree');
+            const btnCancelReset = document.getElementById('btnCancelReset');
+            const btnConfirmReset = document.getElementById('btnConfirmReset');
+            const btnFullscreen = document.getElementById('btnFullscreen');
+
+            btnReset.addEventListener('click', () => resetModal.classList.remove('hidden'));
+            btnCancelReset.addEventListener('click', () => resetModal.classList.add('hidden'));
+            btnConfirmReset.addEventListener('click', async () => {
+                resetModal.classList.add('hidden');
+                await clearAllOrnaments();
+            });
+
+            function toggleFullscreen() {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen?.().catch(() => {});
+                } else {
+                    document.exitFullscreen?.().catch(() => {});
+                }
+            }
+
+            btnFullscreen.addEventListener('click', toggleFullscreen);
+
+            window.addEventListener('keydown', (e) => {
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+                const key = e.key.toLowerCase();
+                if (key === 'd') {
+                    const overlay = document.getElementById('studioOverlay');
+                    if (overlay.classList.contains('open')) studioApi?.closeStudio();
+                    else studioApi?.openStudio();
+                } else if (key === 'r') {
+                    resetModal.classList.remove('hidden');
+                } else if (key === 'f') {
+                    toggleFullscreen();
+                } else if (key === 'escape') {
+                    studioApi?.closeStudio();
+                    resetModal.classList.add('hidden');
+                }
+            });
+        }
+
+        // ---------------------------------------------------------
+        // 11. APPLICATION BOOTSTRAP
+        // ---------------------------------------------------------
+        window.onload = function () {
+            buildLushSpruceTree();
+            buildGarlandLights();
+            initSnowfall();
+            initQRCode();
+            const studioApi = initDrawingStudio();
+            initControls(studioApi);
+            initFirebase();
+        };
+    </script>
+</body>
+</html>
