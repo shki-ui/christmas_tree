@@ -140,6 +140,43 @@
             animation-delay: var(--sway-delay, 0s);
         }
 
+        /* Smooth Top-Down Materialization & Gentle Float onto Branch (No Hard Top Edge) */
+        @keyframes ornamentFallIn {
+            0% {
+                top: -6%;
+                opacity: 0;
+                filter: blur(10px);
+                transform: translate(-50%, -50%) scale(0.62) rotate(-9deg);
+            }
+            20% {
+                opacity: 0.42;
+                filter: blur(4px);
+                transform: translate(-50%, -50%) scale(0.8) rotate(5deg);
+            }
+            46% {
+                opacity: 1;
+                filter: blur(0px);
+                transform: translate(-50%, -50%) scale(0.95) rotate(-4deg);
+            }
+            84% {
+                top: calc(var(--target-y) + 1.1%);
+                opacity: 1;
+                filter: blur(0px);
+                transform: translate(-50%, -50%) scale(1.03) rotate(2deg);
+            }
+            100% {
+                top: var(--target-y);
+                opacity: 1;
+                filter: blur(0px);
+                transform: translate(-50%, -50%) scale(1) rotate(0deg);
+            }
+        }
+
+        .tree-ornament.falling {
+            will-change: transform, top, opacity, filter;
+            animation: ornamentFallIn 2.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
         @keyframes ornamentSway {
             0%, 100% { transform: translate(-50%, -50%) rotate(-2.4deg); }
             50% { transform: translate(-50%, -50%) rotate(2.4deg); }
@@ -1530,25 +1567,22 @@
             });
 
             if (animateFall) {
-                el.style.top = '-12%';
-                el.style.opacity = '0';
-                el.style.transform = 'translate(-50%, -50%) scale(0.72)';
+                el.style.setProperty('--target-y', `${slot.y}%`);
+                el.classList.add('falling');
                 layer.appendChild(el);
 
-                // Trigger smooth slow descent from top onto the branch
-                requestAnimationFrame(() => {
-                    el.style.transition = 'top 2.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease, transform 2.4s cubic-bezier(0.22, 1, 0.36, 1)';
+                let landed = false;
+                const finishLanding = () => {
+                    if (landed || !el.isConnected) return;
+                    landed = true;
                     el.style.top = `${slot.y}%`;
-                    el.style.opacity = '1';
-                    el.style.transform = 'translate(-50%, -50%) scale(1)';
-                });
-
-                setTimeout(() => {
-                    if (!el.isConnected) return;
-                    el.style.transition = '';
+                    el.classList.remove('falling');
                     el.classList.add('swaying');
                     spawnSparkles(slot.x, slot.y, 18);
-                }, 2420);
+                };
+
+                el.addEventListener('animationend', finishLanding, { once: true });
+                setTimeout(finishLanding, 3050);
             } else {
                 el.style.top = `${slot.y}%`;
                 el.classList.add('swaying');
