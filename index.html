@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Интерактивная Ёлка</title>
 
+    <!-- Instant Draw Mode Detection (prevents projector flash on mobile QR scan) -->
+    <script>
+        (function () {
+            try {
+                var p = new URLSearchParams(window.location.search);
+                if (p.get('mode') === 'draw' || window.location.hash === '#draw') {
+                    document.documentElement.classList.add('draw-mode');
+                }
+            } catch (_) {}
+        })();
+    </script>
+
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
 
@@ -15,6 +27,9 @@
 
     <!-- QR Code Generator Library -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <!-- Real-Time Sync for Static Hosting (GitHub Pages) via MQTT over WebSockets -->
+    <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 
     <style>
         * {
@@ -271,6 +286,24 @@
             transform: scale(0.97);
         }
 
+        /* Make Demo Button Transparent on Projector until Hovered */
+        #btnDemoDraw {
+            background: transparent;
+            border-color: transparent;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            opacity: 0.12;
+        }
+
+        #btnDemoDraw:hover,
+        #btnDemoDraw:focus-visible {
+            opacity: 1;
+            background: rgba(20, 20, 24, 0.72);
+            border-color: rgba(255, 255, 255, 0.18);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+
         .ctrl-secondary {
             opacity: 0;
             pointer-events: none;
@@ -280,6 +313,34 @@
         .projector-controls:focus-within .ctrl-secondary {
             opacity: 1;
             pointer-events: auto;
+        }
+
+        /* Standalone Mobile QR Draw Mode: Open Fullscreen Studio Immediately */
+        html.draw-mode #projectorStage,
+        html.draw-mode .projector-controls,
+        html.draw-mode #snowCanvas {
+            display: none !important;
+        }
+
+        html.draw-mode #studioOverlay {
+            display: flex !important;
+            background: #000000;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            padding: 0;
+        }
+
+        html.draw-mode .studio-shell {
+            max-width: 480px;
+            max-height: 100%;
+            height: 100%;
+            border-radius: 0;
+            border: none;
+        }
+
+        html.draw-mode #btnCloseStudio,
+        html.draw-mode #btnBackToTree {
+            display: none !important;
         }
 
         /* Studio Overlay (OLED Minimalist Dark UI) */
@@ -909,13 +970,36 @@
         // 1. GLOBAL STATE, MODE DETECTION & TREE SLOT COORDINATES
         // ---------------------------------------------------------
         const urlParams = new URLSearchParams(window.location.search);
-        const isStandaloneDrawMode = urlParams.get('mode') === 'draw';
+        const isStandaloneDrawMode = urlParams.get('mode') === 'draw' || window.location.hash === '#draw';
+
+        // Unique room ID linking the projector screen and scanned QR phones
+        function getOrCreateRoomId() {
+            const paramRoom = urlParams.get('room');
+            if (paramRoom && /^[a-zA-Z0-9_-]{4,36}$/.test(paramRoom)) {
+                return paramRoom;
+            }
+            const generated = 'elka-' + Math.random().toString(36).slice(2, 10);
+            try {
+                const u = new URL(window.location.href);
+                if ((u.protocol === 'http:' || u.protocol === 'https:') && !isStandaloneDrawMode) {
+                    u.searchParams.set('room', generated);
+                    window.history.replaceState({}, '', u.toString());
+                }
+            } catch (_) {}
+            return generated;
+        }
+        const roomId = getOrCreateRoomId();
 
         let cloudEnabled = false;
         let auth = null;
         let db = null;
         let currentUser = null;
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'interactive-christmas-tree';
+
+        // MQTT over WSS Real-Time Sync State (for GitHub Pages / static hosting)
+        let mqttClient = null;
+        let mqttConnected = false;
+        const MQTT_TOPIC = `interactive-elka-live/v1/${roomId}/ornaments`;
 
         const renderedOrnaments = new Map();
         let initialCloudSyncDone = false;
@@ -1307,11 +1391,13 @@
             if (!container) return;
             container.innerHTML = '';
 
-            let drawUrl = 'https://example.com/?mode=draw';
+            let drawUrl = `https://example.com/?mode=draw&room=${encodeURIComponent(roomId)}`;
             try {
                 const u = new URL(window.location.href);
                 if (u.protocol === 'http:' || u.protocol === 'https:') {
                     u.searchParams.set('mode', 'draw');
+                    u.searchParams.set('room', roomId);
+                    u.hash = '';
                     drawUrl = u.toString();
                 }
             } catch (_) {
@@ -1423,11 +1509,19 @@
             el.style.setProperty('--sway-dur', `${(3.8 + Math.random() * 1.8).toFixed(2)}s`);
             el.style.setProperty('--sway-delay', `${(Math.random() * 2).toFixed(2)}s`);
 
-            el.innerHTML = `
-                <div class="ornament-loop"></div>
-                <div class="ornament-cap"></div>
-                <img class="ornament-img" src="${item.imageData}" alt="Ёлочный шар" />
-            `;
+            // Safe DOM creation with image data validation
+            if (typeof item.imageData !== 'string' || !/^data:image\/(png|webp|jpeg);base64,/i.test(item.imageData)) {
+                return;
+            }
+            const loopDiv = document.createElement('div');
+            loopDiv.className = 'ornament-loop';
+            const capDiv = document.createElement('div');
+            capDiv.className = 'ornament-cap';
+            const imgEl = document.createElement('img');
+            imgEl.className = 'ornament-img';
+            imgEl.src = item.imageData;
+            imgEl.alt = 'Ёлочный шар';
+            el.append(loopDiv, capDiv, imgEl);
 
             renderedOrnaments.set(item.id, {
                 el,
@@ -1463,11 +1557,125 @@
         }
 
         // ---------------------------------------------------------
-        // 8. FIREBASE REAL-TIME SYNC (WITH SAFE LOCAL FALLBACK)
+        // 8. REAL-TIME SYNC: FIREBASE + MQTT OVER WEBSOCKETS (GITHUB PAGES)
         // ---------------------------------------------------------
+        function initMqttSync() {
+            if (cloudEnabled || typeof window.mqtt === 'undefined') return;
+
+            const brokers = [
+                'wss://broker.emqx.io:8084/mqtt',
+                'wss://broker.hivemq.com:8884/mqtt'
+            ];
+            let brokerIdx = 0;
+
+            function connectBroker() {
+                if (brokerIdx >= brokers.length) return;
+                const url = brokers[brokerIdx];
+                let settled = false;
+
+                try {
+                    const client = window.mqtt.connect(url, {
+                        clientId: 'elka_' + Math.random().toString(36).slice(2, 11),
+                        clean: true,
+                        connectTimeout: 5500,
+                        reconnectPeriod: 2500
+                    });
+
+                    mqttClient = client;
+
+                    const fallbackTimer = setTimeout(() => {
+                        if (!settled) {
+                            settled = true;
+                            try { client.end(true); } catch (_) {}
+                            brokerIdx++;
+                            connectBroker();
+                        }
+                    }, 6000);
+
+                    client.on('connect', () => {
+                        settled = true;
+                        clearTimeout(fallbackTimer);
+                        mqttConnected = true;
+
+                        if (!isStandaloneDrawMode) {
+                            client.subscribe(MQTT_TOPIC, { qos: 1 }, (err) => {
+                                if (err) console.warn('MQTT subscribe error:', err);
+                            });
+                        }
+                    });
+
+                    client.on('close', () => {
+                        mqttConnected = false;
+                    });
+
+                    client.on('message', (topic, message) => {
+                        if (topic !== MQTT_TOPIC || isStandaloneDrawMode) return;
+                        try {
+                            const data = JSON.parse(message.toString());
+                            if (data && data.type === 'ornament' && data.imageData) {
+                                addOrnamentToTree({
+                                    id: data.id || `mqtt-${Date.now()}-${Math.random()}`,
+                                    imageData: data.imageData,
+                                    createdAt: data.createdAt || Date.now()
+                                }, true);
+                            }
+                        } catch (err) {
+                            console.warn('Invalid MQTT ornament payload:', err);
+                        }
+                    });
+                } catch (err) {
+                    console.warn('MQTT connect error:', err);
+                    brokerIdx++;
+                    connectBroker();
+                }
+            }
+
+            connectBroker();
+        }
+
+        function sendViaMqtt(payloadObj) {
+            return new Promise((resolve) => {
+                if (!mqttClient) {
+                    resolve(false);
+                    return;
+                }
+                const doPublish = () => {
+                    try {
+                        mqttClient.publish(MQTT_TOPIC, JSON.stringify(payloadObj), { qos: 1 }, (err) => {
+                            resolve(!err);
+                        });
+                    } catch (_) {
+                        resolve(false);
+                    }
+                };
+
+                if (mqttConnected) {
+                    doPublish();
+                    return;
+                }
+
+                // Wait briefly if connection is still completing
+                let done = false;
+                const onConn = () => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    doPublish();
+                };
+                const timer = setTimeout(() => {
+                    if (done) return;
+                    done = true;
+                    mqttClient.off?.('connect', onConn);
+                    resolve(false);
+                }, 5000);
+                mqttClient.once('connect', onConn);
+            });
+        }
+
         async function initFirebase() {
             try {
                 if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+                    initMqttSync();
                     return;
                 }
                 const firebaseConfig = JSON.parse(__firebase_config);
@@ -1483,7 +1691,10 @@
                     currentUser = cred.user;
                 }
 
-                if (!currentUser) return;
+                if (!currentUser) {
+                    initMqttSync();
+                    return;
+                }
                 cloudEnabled = true;
 
                 const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'ornaments');
@@ -1512,57 +1723,61 @@
                     (err) => {
                         console.warn('Firestore snapshot error:', err);
                         cloudEnabled = false;
+                        initMqttSync();
                     }
                 );
             } catch (err) {
-                console.warn('Running in local mode (no cloud config):', err);
+                console.warn('Running in static/GitHub Pages mode (using MQTT sync):', err);
                 cloudEnabled = false;
+                initMqttSync();
             }
         }
 
         async function publishOrnament(imageData) {
-            let slotIndex = findFreeSlotIndex();
-            let oldestToDelete = null;
-
-            if (slotIndex === -1) {
-                let oldestTime = Infinity;
-                for (const [id, entry] of renderedOrnaments.entries()) {
-                    if (entry.createdAt < oldestTime) {
-                        oldestTime = entry.createdAt;
-                        oldestToDelete = { id, slotIndex: entry.slotIndex };
-                    }
-                }
-                if (oldestToDelete) {
-                    slotIndex = oldestToDelete.slotIndex;
-                } else {
-                    slotIndex = 0;
-                }
-            }
-
-            const payload = {
-                imageData,
-                slotIndex,
-                createdAt: Date.now()
-            };
+            const ornamentId = `orn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            const createdAt = Date.now();
 
             if (cloudEnabled && db && currentUser) {
+                let slotIndex = findFreeSlotIndex();
+                let oldestToDelete = null;
+
+                if (slotIndex === -1) {
+                    let oldestTime = Infinity;
+                    for (const [id, entry] of renderedOrnaments.entries()) {
+                        if (entry.createdAt < oldestTime) {
+                            oldestTime = entry.createdAt;
+                            oldestToDelete = { id, slotIndex: entry.slotIndex };
+                        }
+                    }
+                    slotIndex = oldestToDelete ? oldestToDelete.slotIndex : 0;
+                }
+
                 try {
                     const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'ornaments');
                     if (oldestToDelete) {
                         await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ornaments', oldestToDelete.id));
                     }
-                    await addDoc(colRef, payload);
+                    await addDoc(colRef, { imageData, slotIndex, createdAt });
                     return;
                 } catch (err) {
-                    console.warn('Cloud publish failed, falling back to local:', err);
+                    console.warn('Cloud publish failed, falling back to MQTT/local:', err);
                 }
             }
 
-            // Local immediate fallback
-            if (oldestToDelete) {
-                removeOrnamentFromTree(oldestToDelete.id, true);
+            // Send over MQTT to the projector screen (GitHub Pages mode)
+            const sent = await sendViaMqtt({
+                type: 'ornament',
+                id: ornamentId,
+                imageData,
+                createdAt
+            });
+
+            // On projector demo mode, render immediately (deduplicated by ornamentId)
+            if (!isStandaloneDrawMode) {
+                addOrnamentToTree({ id: ornamentId, imageData, createdAt }, true);
+            } else if (!sent) {
+                showToast('Нет связи с экраном. Попробуйте ещё раз');
             }
-            addOrnamentToTree({ id: `local-${Date.now()}-${Math.random()}`, ...payload }, true);
         }
 
         async function clearAllOrnaments() {
@@ -2135,13 +2350,16 @@
             btnHang.addEventListener('click', async () => {
                 btnHang.disabled = true;
                 try {
-                    // Export crisp compact PNG (240x240)
+                    // Export crisp compact WebP/PNG (200x200) for fast mobile-to-projector delivery
                     const out = document.createElement('canvas');
-                    out.width = 240;
-                    out.height = 240;
+                    out.width = 200;
+                    out.height = 200;
                     const octx = out.getContext('2d');
-                    octx.drawImage(canvas, 0, 0, 240, 240);
-                    const imageData = out.toDataURL('image/png');
+                    octx.drawImage(canvas, 0, 0, 200, 200);
+                    let imageData = out.toDataURL('image/webp', 0.86);
+                    if (!imageData.startsWith('data:image/webp')) {
+                        imageData = out.toDataURL('image/png');
+                    }
 
                     await publishOrnament(imageData);
 
@@ -2229,10 +2447,12 @@
         // 11. APPLICATION BOOTSTRAP
         // ---------------------------------------------------------
         window.onload = function () {
-            buildLushSpruceTree();
-            buildGarlandLights();
-            initSnowfall();
-            initQRCode();
+            if (!isStandaloneDrawMode) {
+                buildLushSpruceTree();
+                buildGarlandLights();
+                initSnowfall();
+                initQRCode();
+            }
             const studioApi = initDrawingStudio();
             initControls(studioApi);
             initFirebase();
